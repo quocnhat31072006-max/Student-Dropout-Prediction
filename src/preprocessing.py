@@ -1,19 +1,20 @@
 
-# src/preprocessing.py
-
 import pandas as pd
 
 from pathlib import Path
 
-from sklearn.compose import ColumnTransformer
-from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+from sklearn.compose import ColumnTransformer
 
 
-# =====================================================
-# 1. KHAI BAO CAC NHOM THUOC TINH
-# =====================================================
+# ============================================================
+# 1. KHAI BÁO CÁC NHÓM THUỘC TÍNH
+# ============================================================
 
+TARGET_COL = "Target"
+
+# Các thuộc tính phân loại
 CATEGORICAL_COLS = [
     "Marital status",
     "Application mode",
@@ -26,6 +27,7 @@ CATEGORICAL_COLS = [
     "Father's occupation"
 ]
 
+# Các thuộc tính nhị phân
 BINARY_COLS = [
     "Daytime/evening attendance",
     "Displaced",
@@ -37,38 +39,45 @@ BINARY_COLS = [
     "International"
 ]
 
+# Thuộc tính thứ bậc
 ORDINAL_COLS = [
     "Application order"
 ]
 
-NUMERICAL_COLS = [
+# Các thuộc tính số liệu ban đầu
+BASE_NUMERICAL_COLS = [
     "Previous qualification (grade)",
     "Admission grade",
     "Age at enrollment",
-
-    "Curricular units 1st sem (credited)",
-    "Curricular units 1st sem (enrolled)",
-    "Curricular units 1st sem (evaluations)",
-    "Curricular units 1st sem (approved)",
-    "Curricular units 1st sem (grade)",
-    "Curricular units 1st sem (without evaluations)",
-
-    "Curricular units 2nd sem (credited)",
-    "Curricular units 2nd sem (enrolled)",
-    "Curricular units 2nd sem (evaluations)",
-    "Curricular units 2nd sem (approved)",
-    "Curricular units 2nd sem (grade)",
-    "Curricular units 2nd sem (without evaluations)",
-
     "Unemployment rate",
     "Inflation rate",
     "GDP"
 ]
 
+# Các thuộc tính học kỳ 1
+HK1_COLS = [
+    "Curricular units 1st sem (credited)",
+    "Curricular units 1st sem (enrolled)",
+    "Curricular units 1st sem (evaluations)",
+    "Curricular units 1st sem (approved)",
+    "Curricular units 1st sem (grade)",
+    "Curricular units 1st sem (without evaluations)"
+]
 
-# =====================================================
-# 2. DOC DATASET
-# =====================================================
+# Các thuộc tính học kỳ 2
+HK2_COLS = [
+    "Curricular units 2nd sem (credited)",
+    "Curricular units 2nd sem (enrolled)",
+    "Curricular units 2nd sem (evaluations)",
+    "Curricular units 2nd sem (approved)",
+    "Curricular units 2nd sem (grade)",
+    "Curricular units 2nd sem (without evaluations)"
+]
+
+
+# ============================================================
+# 2. ĐỌC DỮ LIỆU
+# ============================================================
 
 def load_data():
 
@@ -76,90 +85,127 @@ def load_data():
 
     data_path = project_root / "data" / "dataset.csv"
 
-    df = pd.read_csv(data_path, sep=";", encoding="utf-8-sig")
+    if not data_path.exists():
+        raise FileNotFoundError(
+            f"Khong tim thay dataset tai: {data_path}"
+        )
 
-    df.columns = df.columns.str.strip()
+    # Dataset sử dụng dấu ; để phân cách các cột
+    df = pd.read_csv(data_path, sep=";")
+
+    # Loại bỏ khoảng trắng và ký tự BOM trong tên cột
+    df.columns = (
+        df.columns
+        .str.replace("\ufeff", "", regex=False)
+        .str.strip()
+    )
 
     return df
 
 
-# =====================================================
-# 3. TACH X VA y
-# =====================================================
+# ============================================================
+# 3. LỰA CHỌN THUỘC TÍNH THEO THỜI ĐIỂM DỰ ĐOÁN
+# ============================================================
 
-def split_features_target(df):
+def get_feature_columns(prediction_time):
+
+    if prediction_time == "hk1":
+
+        numerical_cols = (
+            BASE_NUMERICAL_COLS + HK1_COLS
+        )
+
+    elif prediction_time == "hk2":
+
+        numerical_cols = (
+            BASE_NUMERICAL_COLS + HK1_COLS + HK2_COLS
+        )
+
+    else:
+        raise ValueError(
+            "prediction_time phai la 'hk1' hoac 'hk2'"
+        )
 
     feature_cols = (
         CATEGORICAL_COLS
         + BINARY_COLS
         + ORDINAL_COLS
-        + NUMERICAL_COLS
+        + numerical_cols
     )
 
-    target_col = "Target"
+    return feature_cols, numerical_cols
+
+
+# ============================================================
+# 4. TÁCH FEATURES VÀ TARGET
+# ============================================================
+
+def split_features_target(df, prediction_time):
+
+    feature_cols, numerical_cols = get_feature_columns(
+        prediction_time
+    )
+
+    required_cols = feature_cols + [TARGET_COL]
 
     missing_cols = [
-        col for col in feature_cols + [target_col]
+        col for col in required_cols
         if col not in df.columns
     ]
 
     if missing_cols:
         raise ValueError(
-            f"Thieu cot: {missing_cols}"
+            f"Dataset thieu cac cot: {missing_cols}"
         )
 
     X = df[feature_cols].copy()
 
-    y = df[target_col].copy()
+    y = df[TARGET_COL].copy()
 
-    return X, y
-
-
-# =====================================================
-# 4. CHIA TRAIN / TEST
-# =====================================================
-
-def split_data(X, y):
-
-    X_train, X_test, y_train, y_test = train_test_split(
-
-        X,
-        y,
-
-        test_size=0.2,
-
-        random_state=42,
-
-        stratify=y
-
-    )
-
-    return X_train, X_test, y_train, y_test
+    return X, y, numerical_cols
 
 
-# =====================================================
-# 5. PREPROCESSOR CHO MLP
-# =====================================================
+# ============================================================
+# 5. TẠO ONE-HOT ENCODER
+# ============================================================
 
-def create_mlp_preprocessor():
+def create_onehot_encoder():
+
+    try:
+        # Dành cho Scikit-learn phiên bản mới
+        encoder = OneHotEncoder(
+            handle_unknown="ignore",
+            sparse_output=False
+        )
+
+    except TypeError:
+        # Dành cho Scikit-learn phiên bản cũ
+        encoder = OneHotEncoder(
+            handle_unknown="ignore",
+            sparse=False
+        )
+
+    return encoder
+
+
+# ============================================================
+# 6. PREPROCESSOR CHO MLP
+# ============================================================
+
+def create_mlp_preprocessor(numerical_cols):
 
     return ColumnTransformer(
-
         transformers=[
-
             (
                 "categorical",
-                OneHotEncoder(
-                    handle_unknown="ignore",
-                    sparse_output=False
-                ),
+                create_onehot_encoder(),
                 CATEGORICAL_COLS
             ),
 
             (
                 "numerical",
                 StandardScaler(),
-                NUMERICAL_COLS + ORDINAL_COLS
+                numerical_cols + ORDINAL_COLS
             ),
 
             (
@@ -167,37 +213,29 @@ def create_mlp_preprocessor():
                 "passthrough",
                 BINARY_COLS
             )
-
         ],
-
         remainder="drop"
-
     )
 
 
-# =====================================================
-# 6. PREPROCESSOR CHO DECISION TREE
-# =====================================================
+# ============================================================
+# 7. PREPROCESSOR CHO DECISION TREE
+# ============================================================
 
-def create_dt_preprocessor():
+def create_dt_preprocessor(numerical_cols):
 
     return ColumnTransformer(
-
         transformers=[
-
             (
                 "categorical",
-                OneHotEncoder(
-                    handle_unknown="ignore",
-                    sparse_output=False
-                ),
+                create_onehot_encoder(),
                 CATEGORICAL_COLS
             ),
 
             (
                 "numerical",
                 "passthrough",
-                NUMERICAL_COLS + ORDINAL_COLS
+                numerical_cols + ORDINAL_COLS
             ),
 
             (
@@ -205,46 +243,72 @@ def create_dt_preprocessor():
                 "passthrough",
                 BINARY_COLS
             )
-
         ],
-
         remainder="drop"
-
     )
 
 
-# =====================================================
-# 7. CHUAN BI DU LIEU CHO HAI MO HINH
-# =====================================================
+# ============================================================
+# 8. TIỀN XỬ LÝ TẠI MỘT THỜI ĐIỂM
+# ============================================================
 
-def prepare_data():
+def prepare_timepoint(
+    df,
+    prediction_time,
+    train_indices,
+    test_indices
+):
 
-    # Doc dataset
-    df = load_data()
+    # Tách dữ liệu đầu vào và nhãn
+    X, y, numerical_cols = split_features_target(
+        df,
+        prediction_time
+    )
 
-    # Tach X va y
-    X, y = split_features_target(df)
+    # Chia tập Train và Test theo cùng chỉ số
+    X_train = X.loc[train_indices]
+    X_test = X.loc[test_indices]
 
-    # Chia Train va Test
-    X_train, X_test, y_train, y_test = split_data(X, y)
+    y_train = y.loc[train_indices]
+    y_test = y.loc[test_indices]
 
-    # Tao hai bo tien xu ly
-    mlp_preprocessor = create_mlp_preprocessor()
+    # --------------------------------------------------------
+    # Tiền xử lý cho MLP
+    # --------------------------------------------------------
 
-    dt_preprocessor = create_dt_preprocessor()
+    mlp_preprocessor = create_mlp_preprocessor(
+        numerical_cols
+    )
 
-    # MLP: Encoding + Scaling
-    X_train_mlp = mlp_preprocessor.fit_transform(X_train)
+    X_train_mlp = mlp_preprocessor.fit_transform(
+        X_train
+    )
 
-    X_test_mlp = mlp_preprocessor.transform(X_test)
+    X_test_mlp = mlp_preprocessor.transform(
+        X_test
+    )
 
-    # Decision Tree: Encoding, khong Scaling
-    X_train_dt = dt_preprocessor.fit_transform(X_train)
+    # --------------------------------------------------------
+    # Tiền xử lý cho Decision Tree
+    # --------------------------------------------------------
 
-    X_test_dt = dt_preprocessor.transform(X_test)
+    dt_preprocessor = create_dt_preprocessor(
+        numerical_cols
+    )
+
+    X_train_dt = dt_preprocessor.fit_transform(
+        X_train
+    )
+
+    X_test_dt = dt_preprocessor.transform(
+        X_test
+    )
+
+    # --------------------------------------------------------
+    # Trả về kết quả
+    # --------------------------------------------------------
 
     return {
-
         "X_train_mlp": X_train_mlp,
         "X_test_mlp": X_test_mlp,
 
@@ -255,39 +319,114 @@ def prepare_data():
         "y_test": y_test,
 
         "mlp_preprocessor": mlp_preprocessor,
-        "dt_preprocessor": dt_preprocessor
+        "dt_preprocessor": dt_preprocessor,
 
+        "numerical_cols": numerical_cols
     }
 
 
-# =====================================================
-# 8. KIEM TRA KET QUA
-# =====================================================
+# ============================================================
+# 9. TIỀN XỬ LÝ CẢ HAI THỜI ĐIỂM HK1 VÀ HK2
+# ============================================================
+
+def prepare_data():
+
+    # Đọc dữ liệu
+    df = load_data()
+
+    print("=" * 60)
+    print("THONG TIN DATASET")
+    print("=" * 60)
+
+    print(f"So dong: {df.shape[0]}")
+    print(f"So cot: {df.shape[1]}")
+
+    print("\nPhan bo Target:")
+    print(df[TARGET_COL].value_counts())
+
+    # --------------------------------------------------------
+    # Chia Train/Test một lần dùng chung cho HK1 và HK2
+    # --------------------------------------------------------
+
+    train_indices, test_indices = train_test_split(
+        df.index,
+        test_size=0.2,
+        random_state=42,
+        stratify=df[TARGET_COL]
+    )
+
+    # --------------------------------------------------------
+    # Tiền xử lý riêng cho từng thời điểm
+    # --------------------------------------------------------
+
+    results = {}
+
+    for prediction_time in ["hk1", "hk2"]:
+
+        print("\n" + "=" * 60)
+        print(f"TIEN XU LY DU LIEU: {prediction_time.upper()}")
+        print("=" * 60)
+
+        results[prediction_time] = prepare_timepoint(
+            df=df,
+            prediction_time=prediction_time,
+            train_indices=train_indices,
+            test_indices=test_indices
+        )
+
+        current = results[prediction_time]
+
+        print("\nKich thuoc du lieu:")
+
+        print(
+            "MLP - Train:",
+            current["X_train_mlp"].shape
+        )
+
+        print(
+            "MLP - Test:",
+            current["X_test_mlp"].shape
+        )
+
+        print(
+            "Decision Tree - Train:",
+            current["X_train_dt"].shape
+        )
+
+        print(
+            "Decision Tree - Test:",
+            current["X_test_dt"].shape
+        )
+
+        print(
+            "So cot dau vao ban dau:",
+            len(
+                get_feature_columns(prediction_time)[0]
+            )
+        )
+
+        print(
+            "So cot so lieu:",
+            len(current["numerical_cols"])
+        )
+
+    return results
+
+
+# ============================================================
+# 10. CHẠY CHƯƠNG TRÌNH
+# ============================================================
 
 if __name__ == "__main__":
 
     data = prepare_data()
 
-    print("===== TRAIN TEST SPLIT =====")
+    print("\n" + "=" * 60)
+    print("HOAN THANH TIEN XU LY DU LIEU")
+    print("=" * 60)
 
-    print("\nMLP:")
-    print("Train:", data["X_train_mlp"].shape)
-    print("Test:", data["X_test_mlp"].shape)
-
-    print("\nDecision Tree:")
-    print("Train:", data["X_train_dt"].shape)
-    print("Test:", data["X_test_dt"].shape)
-
-    print("\nTrain distribution:")
-    print(data["y_train"].value_counts(normalize=True))
-
-    print("\nTest distribution:")
-    print(data["y_test"].value_counts(normalize=True))
-
-    print("\nTarget Train:")
-    print(data["y_train"].value_counts())
-
-    print("\nTarget Test:")
-    print(data["y_test"].value_counts())
-
-    print("\nDa hoan thanh chia du lieu va tien xu ly!")
+    print("\nDa chuan bi xong:")
+    print("- Du lieu du doan sau hoc ky 1")
+    print("- Du lieu du doan sau hoc ky 2")
+    print("- Du lieu cho mo hinh MLP")
+    print("- Du lieu cho mo hinh Decision Tree")
