@@ -164,6 +164,42 @@ def split_features_target(df, prediction_time):
 
     return X, y, numerical_cols
 
+def analyze_class_distribution(y, title):
+
+    print("\n" + "=" * 60)
+    print(title)
+    print("=" * 60)
+
+    class_counts = y.value_counts()
+
+    class_percentages = (
+        y.value_counts(normalize=True) * 100
+    )
+
+    result = pd.DataFrame({
+        "So luong": class_counts,
+        "Ty le (%)": class_percentages.round(2)
+    })
+
+    print(result)
+
+    max_count = class_counts.max()
+    min_count = class_counts.min()
+
+    imbalance_ratio = max_count / min_count
+
+    print("\nImbalance Ratio:", round(imbalance_ratio, 2))
+
+    if imbalance_ratio < 1.5:
+        print("Nhan xet: Du lieu tuong doi can bang.")
+
+    elif imbalance_ratio < 3:
+        print("Nhan xet: Du lieu mat can bang o muc vua.")
+
+    else:
+        print("Nhan xet: Du lieu mat can bang dang ke.")
+
+    return result
 
 # ============================================================
 # 5. TẠO ONE-HOT ENCODER
@@ -341,8 +377,10 @@ def prepare_data():
     print(f"So dong: {df.shape[0]}")
     print(f"So cot: {df.shape[1]}")
 
-    print("\nPhan bo Target:")
-    print(df[TARGET_COL].value_counts())
+    analyze_class_distribution(
+    df[TARGET_COL],
+    "PHAN BO TARGET TOAN BO DATASET"
+)
 
     # --------------------------------------------------------
     # Chia Train/Test một lần dùng chung cho HK1 và HK2
@@ -355,6 +393,15 @@ def prepare_data():
         stratify=df[TARGET_COL]
     )
 
+    analyze_class_distribution(
+    df.loc[train_indices, TARGET_COL],
+    "PHAN BO TARGET TRONG TAP TRAIN"
+    )
+
+    analyze_class_distribution(
+    df.loc[test_indices, TARGET_COL],
+    "PHAN BO TARGET TRONG TAP TEST"
+    )
     # --------------------------------------------------------
     # Tiền xử lý riêng cho từng thời điểm
     # --------------------------------------------------------
@@ -421,12 +468,15 @@ if __name__ == "__main__":
 
     data = prepare_data()
 
-    print("\n" + "=" * 60)
-    print("HOAN THANH TIEN XU LY DU LIEU")
-    print("=" * 60)
+    # print("\n" + "=" * 60)
+    # print("HOAN THANH TIEN XU LY DU LIEU")
+    # print("=" * 60)
 
-    print("\nDa chuan bi xong:")
-    print("- Du lieu du doan sau hoc ky 1")
-    print("- Du lieu du doan sau hoc ky 2")
-    print("- Du lieu cho mo hinh MLP")
-    print("- Du lieu cho mo hinh Decision Tree")
+    # print("\nDa chuan bi xong:")
+    # print("- Du lieu du doan sau hoc ky 1")
+    # print("- Du lieu du doan sau hoc ky 2")
+    # print("- Du lieu cho mo hinh MLP")
+    # print("- Du lieu cho mo hinh Decision Tree")
+
+    analyze_class_distribution(data["y_train"], "Tap Train")
+    analyze_class_distribution(data["y_test"], "Tap Test")
