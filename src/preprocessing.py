@@ -1,14 +1,12 @@
-"""Data preprocessing utilities."""
 
 # src/preprocessing.py
 
 import pandas as pd
 
 from pathlib import Path
-from scipy import sparse
 
 from sklearn.compose import ColumnTransformer
-from sklearn.preprocessing import OneHotEncoder
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.model_selection import train_test_split
 
 
@@ -69,7 +67,7 @@ NUMERICAL_COLS = [
 
 
 # =====================================================
-# 2. DOC DU LIEU DATASET
+# 2. DOC DATASET
 # =====================================================
 
 def load_data():
@@ -86,12 +84,10 @@ def load_data():
 
 
 # =====================================================
-# 3. TACH DU LIEU X VA NHAN Y
+# 3. TACH X VA y
 # =====================================================
 
 def split_features_target(df):
-
-    target_col = "Target"
 
     feature_cols = (
         CATEGORICAL_COLS
@@ -100,6 +96,8 @@ def split_features_target(df):
         + NUMERICAL_COLS
     )
 
+    target_col = "Target"
+
     missing_cols = [
         col for col in feature_cols + [target_col]
         if col not in df.columns
@@ -107,48 +105,45 @@ def split_features_target(df):
 
     if missing_cols:
         raise ValueError(
-            f"Thieu cac cot trong dataset: {missing_cols}"
+            f"Thieu cot trong dataset: {missing_cols}"
         )
 
     X = df[feature_cols].copy()
-
     y = df[target_col].copy()
 
     return X, y
 
 
 # =====================================================
-# 4. XAY DUNG BO MA HOA
+# 4. PREPROCESSOR CHO MLP
+# Encoding + StandardScaler
 # =====================================================
 
-def create_preprocessor():
+def create_mlp_preprocessor():
 
-    preprocessor = ColumnTransformer(
+    return ColumnTransformer(
 
         transformers=[
 
             (
                 "categorical",
-                OneHotEncoder(handle_unknown="ignore"),
+                OneHotEncoder(
+                    handle_unknown="ignore",
+                    sparse_output=False
+                ),
                 CATEGORICAL_COLS
             ),
 
             (
-                "ordinal",
-                "passthrough",
-                ORDINAL_COLS
+                "numerical",
+                StandardScaler(),
+                NUMERICAL_COLS + ORDINAL_COLS
             ),
 
             (
                 "binary",
                 "passthrough",
                 BINARY_COLS
-            ),
-
-            (
-                "numerical",
-                "passthrough",
-                NUMERICAL_COLS
             )
 
         ],
@@ -157,72 +152,102 @@ def create_preprocessor():
 
     )
 
-    return preprocessor
-
 
 # =====================================================
-# 5. CHUYEN DU LIEU SAU ENCODING VE DANG DENSE
+# 5. PREPROCESSOR CHO DECISION TREE
+# Chi Encoding, khong Scaling
 # =====================================================
 
-def convert_to_dataframe(data, preprocessor):
+def create_dt_preprocessor():
 
-    if sparse.issparse(data):
-        data = data.toarray()
+    return ColumnTransformer(
 
-    feature_names = preprocessor.get_feature_names_out()
+        transformers=[
 
-    return pd.DataFrame(
-        data,
-        columns=feature_names
+            (
+                "categorical",
+                OneHotEncoder(
+                    handle_unknown="ignore",
+                    sparse_output=False
+                ),
+                CATEGORICAL_COLS
+            ),
+
+            (
+                "numerical",
+                "passthrough",
+                NUMERICAL_COLS + ORDINAL_COLS
+            ),
+
+            (
+                "binary",
+                "passthrough",
+                BINARY_COLS
+            )
+
+        ],
+
+        remainder="drop"
+
     )
 
 
 # =====================================================
-# 6. CHIA TRAIN / TEST VA THUC HIEN ENCODING
+# 6. CHIA TRAIN / TEST
 # =====================================================
 
 def prepare_data():
 
-    # Doc dataset
     df = load_data()
 
-    # Tach X va y
     X, y = split_features_target(df)
 
-    # Chia Train/Test
     X_train, X_test, y_train, y_test = train_test_split(
+
         X,
         y,
+
         test_size=0.2,
+
         random_state=42,
+
         stratify=y
+
     )
 
-    # Tao bo ma hoa
-    preprocessor = create_preprocessor()
+    # Tao hai bo tien xu ly
+    mlp_preprocessor = create_mlp_preprocessor()
 
-    # Fit va Transform tren Train
-    X_train_encoded = preprocessor.fit_transform(X_train)
+    dt_preprocessor = create_dt_preprocessor()
 
-    # Chi Transform tren Test
-    X_test_encoded = preprocessor.transform(X_test)
 
-    # Chuyen ve DataFrame
-    X_train_encoded = convert_to_dataframe(
-        X_train_encoded, preprocessor
-    )
+    # MLP: Encoding + Scaling
+    X_train_mlp = mlp_preprocessor.fit_transform(X_train)
 
-    X_test_encoded = convert_to_dataframe(
-        X_test_encoded, preprocessor
-    )
+    X_test_mlp = mlp_preprocessor.transform(X_test)
 
-    return (
-        X_train_encoded,
-        X_test_encoded,
-        y_train,
-        y_test,
-        preprocessor
-    )
+
+    # Decision Tree: Encoding, khong Scaling
+    X_train_dt = dt_preprocessor.fit_transform(X_train)
+
+    X_test_dt = dt_preprocessor.transform(X_test)
+
+
+    return {
+
+        "X_train_mlp": X_train_mlp,
+        "X_test_mlp": X_test_mlp,
+
+        "X_train_dt": X_train_dt,
+        "X_test_dt": X_test_dt,
+
+        "y_train": y_train,
+        "y_test": y_test,
+
+        "mlp_preprocessor": mlp_preprocessor,
+        "dt_preprocessor": dt_preprocessor
+
+    }
 
 
 # =====================================================
@@ -231,29 +256,34 @@ def prepare_data():
 
 if __name__ == "__main__":
 
-    (
-        X_train,
-        X_test,
-        y_train,
-        y_test,
-        preprocessor
-    ) = prepare_data()
+    data = prepare_data()
 
-    print("===== KET QUA ENCODING - DU DOAN SAU HK2 =====")
+    print("===== PREPROCESSING - DU DOAN SAU HK2 =====")
 
-    print("\nTrain:", X_train.shape)
-    print("Test:", X_test.shape)
+    print("\nMLP:")
+    print("Train:", data["X_train_mlp"].shape)
+    print("Test:", data["X_test_mlp"].shape)
 
-    print("\nTrain labels:")
-    print(y_train.value_counts())
+    print("\nDecision Tree:")
+    print("Train:", data["X_train_dt"].shape)
+    print("Test:", data["X_test_dt"].shape)
 
-    print("\nTest labels:")
-    print(y_test.value_counts())
+    print("\nTarget distribution:")
+    print(data["y_train"].value_counts())
 
-    print("\nSo cot sau Encoding:", X_train.shape[1])
+    print("\nKiem tra Scaling cua MLP:")
 
-    print("\nCac nhan Target:")
-    print(y_train.unique())
+    print(
+        "Mean:",
+        data["mlp_preprocessor"]
+        .named_transformers_["numerical"]
+        .mean_[:5]
+    )
 
-    print("\n5 dong du lieu sau Encoding:")
-    print(X_train.head())
+    print(
+        "Standard deviation:",
+        data["mlp_preprocessor"]
+        .named_transformers_["numerical"]
+        .scale_[:5]
+    )
+
