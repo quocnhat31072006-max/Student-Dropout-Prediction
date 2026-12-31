@@ -105,18 +105,40 @@ def split_features_target(df):
 
     if missing_cols:
         raise ValueError(
-            f"Thieu cot trong dataset: {missing_cols}"
+            f"Thieu cot: {missing_cols}"
         )
 
     X = df[feature_cols].copy()
+
     y = df[target_col].copy()
 
     return X, y
 
 
 # =====================================================
-# 4. PREPROCESSOR CHO MLP
-# Encoding + StandardScaler
+# 4. CHIA TRAIN / TEST
+# =====================================================
+
+def split_data(X, y):
+
+    X_train, X_test, y_train, y_test = train_test_split(
+
+        X,
+        y,
+
+        test_size=0.2,
+
+        random_state=42,
+
+        stratify=y
+
+    )
+
+    return X_train, X_test, y_train, y_test
+
+
+# =====================================================
+# 5. PREPROCESSOR CHO MLP
 # =====================================================
 
 def create_mlp_preprocessor():
@@ -154,8 +176,7 @@ def create_mlp_preprocessor():
 
 
 # =====================================================
-# 5. PREPROCESSOR CHO DECISION TREE
-# Chi Encoding, khong Scaling
+# 6. PREPROCESSOR CHO DECISION TREE
 # =====================================================
 
 def create_dt_preprocessor():
@@ -193,45 +214,34 @@ def create_dt_preprocessor():
 
 
 # =====================================================
-# 6. CHIA TRAIN / TEST
+# 7. CHUAN BI DU LIEU CHO HAI MO HINH
 # =====================================================
 
 def prepare_data():
 
+    # Doc dataset
     df = load_data()
 
+    # Tach X va y
     X, y = split_features_target(df)
 
-    X_train, X_test, y_train, y_test = train_test_split(
-
-        X,
-        y,
-
-        test_size=0.2,
-
-        random_state=42,
-
-        stratify=y
-
-    )
+    # Chia Train va Test
+    X_train, X_test, y_train, y_test = split_data(X, y)
 
     # Tao hai bo tien xu ly
     mlp_preprocessor = create_mlp_preprocessor()
 
     dt_preprocessor = create_dt_preprocessor()
 
-
     # MLP: Encoding + Scaling
     X_train_mlp = mlp_preprocessor.fit_transform(X_train)
 
     X_test_mlp = mlp_preprocessor.transform(X_test)
 
-
     # Decision Tree: Encoding, khong Scaling
     X_train_dt = dt_preprocessor.fit_transform(X_train)
 
     X_test_dt = dt_preprocessor.transform(X_test)
-
 
     return {
 
@@ -251,14 +261,14 @@ def prepare_data():
 
 
 # =====================================================
-# 7. KIEM TRA KET QUA
+# 8. KIEM TRA KET QUA
 # =====================================================
 
 if __name__ == "__main__":
 
     data = prepare_data()
 
-    print("===== PREPROCESSING - DU DOAN SAU HK2 =====")
+    print("===== TRAIN TEST SPLIT =====")
 
     print("\nMLP:")
     print("Train:", data["X_train_mlp"].shape)
@@ -268,22 +278,16 @@ if __name__ == "__main__":
     print("Train:", data["X_train_dt"].shape)
     print("Test:", data["X_test_dt"].shape)
 
-    print("\nTarget distribution:")
+    print("\nTrain distribution:")
+    print(data["y_train"].value_counts(normalize=True))
+
+    print("\nTest distribution:")
+    print(data["y_test"].value_counts(normalize=True))
+
+    print("\nTarget Train:")
     print(data["y_train"].value_counts())
 
-    print("\nKiem tra Scaling cua MLP:")
+    print("\nTarget Test:")
+    print(data["y_test"].value_counts())
 
-    print(
-        "Mean:",
-        data["mlp_preprocessor"]
-        .named_transformers_["numerical"]
-        .mean_[:5]
-    )
-
-    print(
-        "Standard deviation:",
-        data["mlp_preprocessor"]
-        .named_transformers_["numerical"]
-        .scale_[:5]
-    )
-
+    print("\nDa hoan thanh chia du lieu va tien xu ly!")
