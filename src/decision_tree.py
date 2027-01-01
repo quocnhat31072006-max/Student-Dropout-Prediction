@@ -20,10 +20,6 @@ sys.path.append(str(Path(__file__).resolve().parent))
 from preprocessing import prepare_data
 
 
-# ==========================================
-# 1. CẤU HÌNH ĐƯỜNG DẪN
-# ==========================================
-
 ROOT_DIR = Path(__file__).resolve().parent.parent
 
 MODEL_DIR = ROOT_DIR / "models"
@@ -33,14 +29,25 @@ MODEL_DIR.mkdir(parents=True, exist_ok=True)
 RESULT_DIR.mkdir(parents=True, exist_ok=True)
 
 
-# ==========================================
-# 2. HUẤN LUYỆN DECISION TREE
-# ==========================================
+def calculate_metrics(y_true, y_pred):
+    return {
+        "accuracy": accuracy_score(y_true, y_pred),
+        "precision_macro": precision_score(
+            y_true, y_pred, average="macro", zero_division=0
+        ),
+        "recall_macro": recall_score(
+            y_true, y_pred, average="macro", zero_division=0
+        ),
+        "f1_macro": f1_score(
+            y_true, y_pred, average="macro", zero_division=0
+        )
+    }
+
 
 def train_decision_tree(data, semester):
 
     print("\n" + "=" * 60)
-    print(f"HUẤN LUYỆN DECISION TREE - {semester.upper()}")
+    print(f"DECISION TREE - {semester.upper()}")
     print("=" * 60)
 
     X_train = data["X_train_dt"]
@@ -49,7 +56,7 @@ def train_decision_tree(data, semester):
     y_train = data["y_train"]
     y_test = data["y_test"]
 
-    # Khởi tạo mô hình
+    # 1. Khởi tạo mô hình baseline
     model = DecisionTreeClassifier(
         criterion="gini",
         max_depth=None,
@@ -58,56 +65,56 @@ def train_decision_tree(data, semester):
         random_state=42
     )
 
-    # Huấn luyện
+    # 2. Huấn luyện
     model.fit(X_train, y_train)
 
     print("\nHuấn luyện hoàn tất!")
 
-    # ======================================
-    # 3. DỰ ĐOÁN
-    # ======================================
+    # 3. Dự đoán trên cả Train và Test
+    y_train_pred = model.predict(X_train)
+    y_test_pred = model.predict(X_test)
 
-    y_pred = model.predict(X_test)
+    # 4. Đánh giá
+    train_metrics = calculate_metrics(y_train, y_train_pred)
+    test_metrics = calculate_metrics(y_test, y_test_pred)
 
-    # ======================================
-    # 4. ĐÁNH GIÁ MÔ HÌNH
-    # ======================================
+    print("\nSO SÁNH TRAIN VÀ TEST")
+    print("-" * 60)
 
-    accuracy = accuracy_score(y_test, y_pred)
-
-    precision = precision_score(
-        y_test, y_pred,
-        average="macro",
-        zero_division=0
+    comparison = pd.DataFrame(
+        [train_metrics, test_metrics],
+        index=["Train", "Test"]
     )
 
-    recall = recall_score(
-        y_test, y_pred,
-        average="macro",
-        zero_division=0
+    print(comparison.to_string(float_format=lambda x: f"{x:.4f}"))
+
+    # 5. Tính khoảng cách giữa Train và Test
+    accuracy_gap = (
+        train_metrics["accuracy"] - test_metrics["accuracy"]
     )
 
-    f1 = f1_score(
-        y_test, y_pred,
-        average="macro",
-        zero_division=0
+    f1_gap = (
+        train_metrics["f1_macro"] - test_metrics["f1_macro"]
     )
 
-    print("\nKẾT QUẢ ĐÁNH GIÁ")
+    print("\nGENERALIZATION GAP")
     print("-" * 40)
+    print(f"Accuracy gap : {accuracy_gap:.4f}")
+    print(f"Macro-F1 gap : {f1_gap:.4f}")
 
-    print(f"Accuracy  : {accuracy:.4f}")
-    print(f"Precision : {precision:.4f}")
-    print(f"Recall    : {recall:.4f}")
-    print(f"Macro-F1  : {f1:.4f}")
+    # 6. Classification Report trên Test
+    print("\nCLASSIFICATION REPORT - TEST")
+    print("-" * 60)
 
-    # ======================================
-    # 5. CLASSIFICATION REPORT
-    # ======================================
+    print(classification_report(
+        y_test,
+        y_test_pred,
+        zero_division=0
+    ))
 
     report = classification_report(
         y_test,
-        y_pred,
+        y_test_pred,
         output_dict=True,
         zero_division=0
     )
@@ -115,8 +122,7 @@ def train_decision_tree(data, semester):
     report_df = pd.DataFrame(report).transpose()
 
     report_path = (
-        RESULT_DIR /
-        f"classification_report_{semester}.csv"
+        RESULT_DIR / f"classification_report_{semester}.csv"
     )
 
     report_df.to_csv(
@@ -124,22 +130,12 @@ def train_decision_tree(data, semester):
         encoding="utf-8-sig"
     )
 
-    print("\nCLASSIFICATION REPORT")
-    print(classification_report(
-        y_test,
-        y_pred,
-        zero_division=0
-    ))
-
-    # ======================================
-    # 6. CONFUSION MATRIX
-    # ======================================
-
+    # 7. Confusion Matrix trên Test
     labels = sorted(pd.unique(y_test))
 
     cm = confusion_matrix(
         y_test,
-        y_pred,
+        y_test_pred,
         labels=labels
     )
 
@@ -156,13 +152,10 @@ def train_decision_tree(data, semester):
         encoding="utf-8-sig"
     )
 
-    print("\nCONFUSION MATRIX")
+    print("\nCONFUSION MATRIX - TEST")
     print(cm_df)
 
-    # ======================================
-    # 7. LƯU MÔ HÌNH
-    # ======================================
-
+    # 8. Lưu mô hình
     model_path = MODEL_DIR / f"decision_tree_{semester}.pkl"
 
     joblib.dump(
@@ -175,57 +168,55 @@ def train_decision_tree(data, semester):
 
     print(f"\nĐã lưu mô hình: {model_path}")
 
-    # ======================================
-    # 8. TRẢ VỀ KẾT QUẢ
-    # ======================================
-
+    # 9. Trả về kết quả
     return {
         "semester": semester,
-        "accuracy": accuracy,
-        "precision_macro": precision,
-        "recall_macro": recall,
-        "f1_macro": f1,
+
+        "train_accuracy": train_metrics["accuracy"],
+        "test_accuracy": test_metrics["accuracy"],
+
+        "train_precision_macro": train_metrics["precision_macro"],
+        "test_precision_macro": test_metrics["precision_macro"],
+
+        "train_recall_macro": train_metrics["recall_macro"],
+        "test_recall_macro": test_metrics["recall_macro"],
+
+        "train_f1_macro": train_metrics["f1_macro"],
+        "test_f1_macro": test_metrics["f1_macro"],
+
+        "accuracy_gap": accuracy_gap,
+        "f1_gap": f1_gap,
+
         "tree_depth": model.get_depth(),
         "n_leaves": model.get_n_leaves()
     }
 
 
-# ==========================================
-# 9. CHƯƠNG TRÌNH CHÍNH
-# ==========================================
-
 def main():
 
     print("=" * 60)
     print("STUDENT DROPOUT PREDICTION")
-    print("DECISION TREE TRAINING")
+    print("DECISION TREE - OVERFITTING CHECK")
     print("=" * 60)
 
-    # Chuẩn bị dữ liệu
     datasets = prepare_data()
 
     results = []
 
     # Huấn luyện HK1
-    result_hk1 = train_decision_tree(
-        datasets["hk1"],
-        "hk1"
+    results.append(
+        train_decision_tree(datasets["hk1"], "hk1")
     )
-
-    results.append(result_hk1)
 
     # Huấn luyện HK2
-    result_hk2 = train_decision_tree(
-        datasets["hk2"],
-        "hk2"
+    results.append(
+        train_decision_tree(datasets["hk2"], "hk2")
     )
 
-    results.append(result_hk2)
-
-    # Lưu bảng tổng hợp
+    # Lưu kết quả tổng hợp
     results_df = pd.DataFrame(results)
 
-    results_path = RESULT_DIR / "metrics.csv"
+    results_path = RESULT_DIR / "overfitting_check.csv"
 
     results_df.to_csv(
         results_path,
@@ -234,7 +225,7 @@ def main():
     )
 
     print("\n" + "=" * 60)
-    print("TỔNG HỢP KẾT QUẢ DECISION TREE")
+    print("TỔNG HỢP KIỂM TRA OVERFITTING")
     print("=" * 60)
 
     print(results_df.to_string(index=False))
